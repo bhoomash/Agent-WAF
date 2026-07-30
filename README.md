@@ -1,0 +1,176 @@
+# Agent WAF — A Production-Ready Security Gateway for AI Agents
+
+> Every tool call an AI agent makes is a privileged action. Agent WAF makes sure none of them happen unchecked.
+
+## The problem
+
+AI agents built on OpenAI-style function calling can, and eventually will, misbehave: a hallucinated
+argument drops a table instead of querying it, a prompt-injected instruction exfiltrates a secret over
+email, a compromised agent calls an API outside its department's remit, or a runaway loop hammers a
+downstream system past its rate limit. None of this requires malicious intent from the agent's author —
+it only requires that the tool-calling surface be trusted by default.
+
+Agent WAF removes that default trust. It sits between the AI agent (or the LLM orchestrating it) and the
+real tools it wants to call — databases, filesystems, REST APIs, email, CRM, Slack, GitHub, AWS — and
+subjects every single call to authentication, validation, policy, permission, rate-limit, sequence, and
+risk checks before anything real happens.
+
+## Architecture summary
+
+Every tool call is POSTed to `POST /api/v1/execute` and runs through a fixed pipeline:
+
+```
+AI Agent
+   │  POST /api/v1/execute
+   ▼
+Authentication  ──▶  Request/Parameter Validation  ──▶  Policy Engine (rules.yaml)
+   (SQLi / prompt-injection / command-injection / XSS / directory-traversal / dangerous keywords)
+   │
+   ▼
+Permission Checks  ──▶  Rate Limiting  ──▶  Sequence Enforcement  ──▶  Risk Scoring
+ (per-agent / per-dept)   (Redis sliding      (login→verify_otp→        (0-100, weighted)
+                            window)             read→update)
+   │
+   ▼
+Decision Engine (allow <30 / confirm 30-60 / block >60)
+   │
+   ▼
+Audit Logging (Postgres + structured JSON) ──▶  Realtime Dashboard (Redis + WebSocket)
+   │
+   ▼
+Tool Execution (or Block) ──▶ Database / Filesystem / REST API / Email / CRM / Slack / GitHub / AWS
+```
+
+See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the full mermaid diagrams, ER model, and design
+rationale.
+
+## Key features
+
+- **Single choke point** — one `/api/v1/execute` endpoint every tool call must pass through; nothing
+  reaches a real tool except through the pipeline above.
+- **YAML-driven, hot-reloadable policy** — `backend/app/rules/config/rules.yaml` defines allowed/blocked
+  tools, injection patterns, sequence rules, department restrictions, and risk weights; reload via
+  `POST /api/v1/rules/reload` with no restart.
+- **Multi-vector injection detection** — SQL injection, prompt injection, command injection, XSS,
+  directory traversal, and dangerous-keyword scanning on every parameter, recursively.
+- **Default-deny permissions** — an agent can call a tool only if an explicit `AgentPermission` grant
+  exists for that tool + action; department-level tool blocklists layer on top.
+- **Redis sliding-window rate limiting** — per agent, per user, per session, and per API, enforced with
+  Redis sorted sets (not fixed buckets, so bursts at window boundaries can't double the effective rate).
+- **Stateful sequence enforcement** — multi-step flows (e.g. `login → verify_otp → read → update`) are
+  tracked per session and rejected out of order.
+- **Weighted, tiered risk scoring** — action type + matched rule severities + agent trust score/history
+  combine into a 0-100 score categorized low/medium/high.
+- **Three-tier decisions, not binary allow/block** — auto-allow below 30, human confirmation required
+  30-60, hard block at/above 60.
+- **Full audit trail** — every decision is written to Postgres (`audit_logs`, `tool_executions`,
+  `rule_violations`) and emitted as structured JSON logs.
+- **Realtime dashboard** — Redis counters + WebSocket broadcast (`/ws/dashboard`, `/ws/logs`,
+  `/ws/alerts`) drive a live React/Recharts dashboard.
+- **Pluggable tool abstraction layer** — database, filesystem, REST API, email, CRM, Slack, GitHub, AWS,
+  and a mock tool, all behind one registry.
+
+## Tech stack
+
+| Layer | Technology |
+|---|---|
+| Backend API | FastAPI, Python 3.12, SQLAlchemy 2.0 (async), Pydantic v2 |
+| Database | PostgreSQL (via `asyncpg` / `psycopg2`), Alembic migrations |
+| Cache / rate limiting / realtime counters | Redis |
+| Background jobs | Celery |
+| Auth | JWT (`python-jose`) + OAuth2 password flow, bcrypt password/API-key hashing |
+| Policy | YAML (`PyYAML`), hot-reloadable in-process `PolicyStore` |
+| Observability | `structlog` (JSON logs), Prometheus client, OpenTelemetry (optional) |
+| Realtime transport | FastAPI WebSockets |
+| Frontend | React 18, TypeScript, Vite, TailwindCSS, Recharts, Redux Toolkit, React Query |
+| Containerization | Docker, Docker Compose (local), Nginx (frontend static + reverse proxy) |
+| Cloud | AWS ECS Fargate, ALB, ECR, CloudWatch, Secrets Manager |
+| CI/CD | GitHub Actions (`ci.yml`, `deploy.yml`) |
+
+## Quickstart
+
+```bash
+cp .env.example .env
+docker compose up -d --build
+```
+
+Once the stack is up:
+
+| Service | URL |
+|---|---|
+| Frontend (via Nginx gateway, production-style) | http://localhost |
+| Frontend (Vite dev server, `npm run dev`) | http://localhost:5173 |
+| Backend interactive API docs (Swagger UI) | http://localhost:8000/docs |
+| Backend alternate API docs (ReDoc) | http://localhost:8000/redoc |
+| Backend health check | http://localhost:8000/api/v1/health |
+
+See [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) for the full local and AWS deployment walkthrough, and
+[`docs/DEVELOPER_GUIDE.md`](docs/DEVELOPER_GUIDE.md) for running the backend/frontend without Docker.
+
+## Directory structure
+
+```
+Agent WAF/
+├── README.md
+├── docs/
+│   ├── ARCHITECTURE.md       # pipeline + ER diagrams, component table, design decisions
+│   ├── API.md                 # full endpoint reference
+│   ├── DEPLOYMENT.md          # Docker Compose + AWS ECS deployment
+│   ├── DEVELOPER_GUIDE.md     # local dev setup, coding standards, extending the WAF
+│   ├── USER_GUIDE.md          # for security officers / admins operating the dashboard
+│   └── TESTING.md             # test suite structure and how to run it
+├── backend/
+│   ├── app/
+│   │   ├── api/routes/        # auth, rules, dashboard, execute, policies, websocket_routes...
+│   │   ├── auth/               # JWT/OAuth2/RBAC (5 roles)
+│   │   ├── config/             # pydantic Settings
+│   │   ├── database/
+│   │   │   ├── models/         # 15 SQLAlchemy models (users, agents, sessions, policies, rules, ...)
+│   │   │   └── repositories/
+│   │   ├── logger/audit/       # AuditLogger, realtime DashboardUpdater
+│   │   ├── monitoring/         # health checks, Prometheus metrics
+│   │   ├── policy/             # decision engine (allow/confirm/block)
+│   │   ├── risk/               # risk scoring engine, permission checker
+│   │   ├── rules/
+│   │   │   ├── config/rules.yaml   # policy source of truth (hot-reloadable)
+│   │   │   ├── engine/             # rule engine, rate limiter, sequence engine, tool rules
+│   │   │   └── validators/         # injection + scope validators
+│   │   ├── schemas/             # Pydantic request/response models
+│   │   ├── services/tools/      # tool abstraction layer + registry
+│   │   ├── websocket/            # connection manager, dashboard broadcaster
+│   │   └── tests/                # unit / integration / security
+│   ├── alembic/                  # DB migrations
+│   ├── Dockerfile
+│   └── requirements.txt
+├── frontend/                     # Vite/React dashboard (login, dashboard, agents, rules, audit, ...)
+│   ├── Dockerfile
+│   └── package.json
+├── docker/nginx/                 # nginx reverse-proxy config for the frontend container
+├── deploy/aws/                   # ECR/ECS/ALB/CloudWatch/Secrets Manager setup scripts
+└── .github/workflows/            # ci.yml, deploy.yml
+```
+
+## Documentation
+
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — request pipeline, ER diagram, component
+  responsibilities, design decisions.
+- [`docs/API.md`](docs/API.md) — every REST/WebSocket endpoint, request/response schemas, curl examples.
+- [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) — Docker Compose and AWS ECS deployment, env vars, rollback.
+- [`docs/DEVELOPER_GUIDE.md`](docs/DEVELOPER_GUIDE.md) — local dev without Docker, coding standards, how
+  to add a rule or a tool, running tests.
+- [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) — for security officers/admins: agents, permissions,
+  dashboard, audit logs, confirmations, alerts.
+- [`docs/TESTING.md`](docs/TESTING.md) — pytest suite layout, how to run it, security-test coverage.
+
+## License
+
+Licensed under the MIT License. See `LICENSE` for details (add a `LICENSE` file at the repo root with the
+standard MIT text if one is not already present).
+
+## Contributing
+
+Contributions are welcome. Please open an issue describing the change before submitting a large pull
+request, follow the coding standards in [`docs/DEVELOPER_GUIDE.md`](docs/DEVELOPER_GUIDE.md) (Clean
+Architecture layering, SOLID, dependency injection via FastAPI `Depends`), add or update tests for any
+behavioral change, and make sure `pytest` and `ruff check backend/app` pass locally before opening a PR.
+"# Agent-waf-1" 
