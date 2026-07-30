@@ -1,0 +1,51 @@
+# Version control
+.git
+.gitignore
+
+# Python virtual envs / caches
+.venv
+venv
+env
+__pycache__
+**/__pycache__
+*.pyc
+*.pyo
+*.pyd
+.mypy_cache
+.pytest_cache
+.ruff_cache
+*.egg-info
+.eggs
+
+# Tests
+app/tests
+tests
+**/test_*.py
+**/*_test.py
+.coverage
+htmlcov
+coverage.xml
+
+# Env / secrets
+.env
+.env.*
+!.env.example
+
+# Editors / OS
+.vscode
+.idea
+*.swp
+.DS_Store
+
+# Docker
+Dockerfile
+.dockerignore
+docker-compose*.yml
+
+# Logs
+logs
+*.log
+
+# Docs
+README.md
+*.md

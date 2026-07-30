@@ -1,0 +1,114 @@
+{
+  "widgets": [
+    {
+      "type": "text",
+      "x": 0,
+      "y": 0,
+      "width": 24,
+      "height": 1,
+      "properties": {
+        "markdown": "# Agent WAF - Production Overview"
+      }
+    },
+    {
+      "type": "metric",
+      "x": 0,
+      "y": 1,
+      "width": 12,
+      "height": 6,
+      "properties": {
+        "title": "ECS CPU Utilization",
+        "view": "timeSeries",
+        "stacked": false,
+        "region": "${AWS_REGION}",
+        "period": 60,
+        "stat": "Average",
+        "metrics": [
+          ["AWS/ECS", "CPUUtilization", "ClusterName", "agent-waf-cluster", "ServiceName", "agent-waf-backend-service", { "label": "Backend CPU %" }],
+          ["AWS/ECS", "CPUUtilization", "ClusterName", "agent-waf-cluster", "ServiceName", "agent-waf-frontend-service", { "label": "Frontend CPU %" }]
+        ],
+        "yAxis": {
+          "left": { "min": 0, "max": 100 }
+        }
+      }
+    },
+    {
+      "type": "metric",
+      "x": 12,
+      "y": 1,
+      "width": 12,
+      "height": 6,
+      "properties": {
+        "title": "ECS Memory Utilization",
+        "view": "timeSeries",
+        "stacked": false,
+        "region": "${AWS_REGION}",
+        "period": 60,
+        "stat": "Average",
+        "metrics": [
+          ["AWS/ECS", "MemoryUtilization", "ClusterName", "agent-waf-cluster", "ServiceName", "agent-waf-backend-service", { "label": "Backend Memory %" }],
+          ["AWS/ECS", "MemoryUtilization", "ClusterName", "agent-waf-cluster", "ServiceName", "agent-waf-frontend-service", { "label": "Frontend Memory %" }]
+        ],
+        "yAxis": {
+          "left": { "min": 0, "max": 100 }
+        }
+      }
+    },
+    {
+      "type": "metric",
+      "x": 0,
+      "y": 7,
+      "width": 12,
+      "height": 6,
+      "properties": {
+        "title": "ALB Target Response Time",
+        "view": "timeSeries",
+        "stacked": false,
+        "region": "${AWS_REGION}",
+        "period": 60,
+        "stat": "Average",
+        "metrics": [
+          ["AWS/ApplicationELB", "TargetResponseTime", "LoadBalancer", "${ALB_NAME_SUFFIX}", { "label": "Target Response Time (s)" }]
+        ]
+      }
+    },
+    {
+      "type": "metric",
+      "x": 12,
+      "y": 7,
+      "width": 12,
+      "height": 6,
+      "properties": {
+        "title": "ALB 5xx Errors",
+        "view": "timeSeries",
+        "stacked": false,
+        "region": "${AWS_REGION}",
+        "period": 60,
+        "stat": "Sum",
+        "metrics": [
+          ["AWS/ApplicationELB", "HTTPCode_Target_5XX_Count", "LoadBalancer", "${ALB_NAME_SUFFIX}", { "label": "Target 5xx" }],
+          ["AWS/ApplicationELB", "HTTPCode_ELB_5XX_Count", "LoadBalancer", "${ALB_NAME_SUFFIX}", { "label": "ELB 5xx" }]
+        ]
+      }
+    },
+    {
+      "type": "metric",
+      "x": 0,
+      "y": 13,
+      "width": 24,
+      "height": 6,
+      "properties": {
+        "title": "ECS Running Task Count",
+        "view": "timeSeries",
+        "stacked": false,
+        "region": "${AWS_REGION}",
+        "period": 60,
+        "stat": "Average",
+        "metrics": [
+          ["ECS/ContainerInsights", "RunningTaskCount", "ClusterName", "agent-waf-cluster", "ServiceName", "agent-waf-backend-service", { "label": "Backend Running Tasks" }],
+          ["ECS/ContainerInsights", "RunningTaskCount", "ClusterName", "agent-waf-cluster", "ServiceName", "agent-waf-frontend-service", { "label": "Frontend Running Tasks" }]
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+Placeholder directory for TLS certificates (fullchain.pem / privkey.pem)
+used by the standalone gateway nginx container. Populate this directory
+(or mount a secrets volume) before enabling the HTTPS server block in
+docker/nginx/nginx.conf. Do not commit real certificates or keys here.

@@ -1,0 +1,90 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+permissions:
+  id-token: write   # required for OIDC -> AWS
+  contents: read
+
+concurrency:
+  group: deploy-${{ github.workflow }}
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
+  ECR_BACKEND_REPO: agent-waf-backend
+  ECR_FRONTEND_REPO: agent-waf-frontend
+  ECS_CLUSTER: agent-waf-cluster
+  ECS_BACKEND_SERVICE: agent-waf-backend-service
+  ECS_FRONTEND_SERVICE: agent-waf-frontend-service
+
+jobs:
+  deploy:
+    name: Build, Push & Deploy
+    runs-on: ubuntu-latest
+    environment: production
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: ecr-login
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build, tag and push backend image
+        env:
+          REGISTRY: ${{ steps.ecr-login.outputs.registry }}
+        run: |
+          set -euo pipefail
+          docker build -t "$REGISTRY/$ECR_BACKEND_REPO:${{ github.sha }}" \
+                       -t "$REGISTRY/$ECR_BACKEND_REPO:latest" \
+                       ./backend
+          docker push "$REGISTRY/$ECR_BACKEND_REPO:${{ github.sha }}"
+          docker push "$REGISTRY/$ECR_BACKEND_REPO:latest"
+
+      - name: Build, tag and push frontend image
+        env:
+          REGISTRY: ${{ steps.ecr-login.outputs.registry }}
+        run: |
+          set -euo pipefail
+          docker build -t "$REGISTRY/$ECR_FRONTEND_REPO:${{ github.sha }}" \
+                       -t "$REGISTRY/$ECR_FRONTEND_REPO:latest" \
+                       ./frontend
+          docker push "$REGISTRY/$ECR_FRONTEND_REPO:${{ github.sha }}"
+          docker push "$REGISTRY/$ECR_FRONTEND_REPO:latest"
+
+      - name: Force new deployment - backend service
+        run: |
+          set -euo pipefail
+          aws ecs update-service \
+            --cluster "$ECS_CLUSTER" \
+            --service "$ECS_BACKEND_SERVICE" \
+            --force-new-deployment \
+            --region "$AWS_REGION"
+
+      - name: Force new deployment - frontend service
+        run: |
+          set -euo pipefail
+          aws ecs update-service \
+            --cluster "$ECS_CLUSTER" \
+            --service "$ECS_FRONTEND_SERVICE" \
+            --force-new-deployment \
+            --region "$AWS_REGION"
+
+      - name: Wait for services to become stable
+        run: |
+          set -euo pipefail
+          aws ecs wait services-stable \
+            --cluster "$ECS_CLUSTER" \
+            --services "$ECS_BACKEND_SERVICE" "$ECS_FRONTEND_SERVICE" \
+            --region "$AWS_REGION"

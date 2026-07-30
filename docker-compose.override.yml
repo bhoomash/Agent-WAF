@@ -1,0 +1,46 @@
+# Automatically merged on top of docker-compose.yml by `docker compose up`
+# for a hot-reloading local dev experience. Not intended for production use
+# (that's what the plain docker-compose.yml + gateway nginx profile is for).
+
+services:
+  postgres:
+    ports:
+      - "5432:5432"
+
+  redis:
+    ports:
+      - "6379:6379"
+
+  backend:
+    volumes:
+      - ./backend/app:/app/app
+      - ./backend/alembic:/app/alembic
+    environment:
+      DEBUG: "true"
+      LOG_LEVEL: DEBUG
+    command: >
+      sh -c "alembic upgrade head &&
+             uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
+    healthcheck:
+      start_period: 30s
+
+  frontend:
+    build:
+      target: builder
+    volumes:
+      - ./frontend/src:/build/src
+      - ./frontend/public:/build/public
+    environment:
+      VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8000/api}
+    ports:
+      - "5173:5173"
+    command: ["npm", "run", "dev", "--", "--host"]
+    healthcheck:
+      disable: true
+
+  nginx:
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_started

@@ -1,0 +1,106 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+  --background: 60 20% 98%;
+  --foreground: 0 0% 4%;
+  --card: 40 14% 99%;
+  --card-foreground: 0 0% 4%;
+  --popover: 40 14% 99%;
+  --popover-foreground: 0 0% 4%;
+  --primary: 213 66% 47%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 60 8% 94%;
+  --secondary-foreground: 0 0% 4%;
+  --muted: 60 8% 94%;
+  --muted-foreground: 30 4% 53%;
+  --accent: 60 8% 92%;
+  --accent-foreground: 0 0% 4%;
+  --destructive: 1 68% 53%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 60 6% 88%;
+  --input: 60 6% 88%;
+  --ring: 213 66% 47%;
+  --radius: 0.6rem;
+
+  /* dataviz roles - light */
+  --viz-surface: #fcfcfb;
+  --viz-page: #f9f9f7;
+  --viz-text-primary: #0b0b0b;
+  --viz-text-secondary: #52514e;
+  --viz-text-muted: #898781;
+  --viz-grid: #e1e0d9;
+  --viz-axis: #c3c2b7;
+  --viz-series-1: #2a78d6;
+  --viz-series-2: #eb6834;
+  --viz-series-3: #1baf7a;
+  --viz-series-4: #eda100;
+  --viz-series-5: #e87ba4;
+  --viz-series-6: #008300;
+  --viz-series-7: #4a3aa7;
+  --viz-series-8: #e34948;
+  --viz-good: #0ca30c;
+  --viz-warning: #fab219;
+  --viz-serious: #ec835a;
+  --viz-critical: #d03b3b;
+}
+
+.dark {
+  color-scheme: dark;
+  --background: 0 0% 5%;
+  --foreground: 0 0% 100%;
+  --card: 60 2% 10%;
+  --card-foreground: 0 0% 100%;
+  --popover: 60 2% 10%;
+  --popover-foreground: 0 0% 100%;
+  --primary: 213 74% 58%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 60 2% 16%;
+  --secondary-foreground: 0 0% 100%;
+  --muted: 60 2% 16%;
+  --muted-foreground: 60 6% 76%;
+  --accent: 60 2% 18%;
+  --accent-foreground: 0 0% 100%;
+  --destructive: 1 74% 65%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 60 2% 20%;
+  --input: 60 2% 20%;
+  --ring: 213 74% 58%;
+
+  /* dataviz roles - dark */
+  --viz-surface: #1a1a19;
+  --viz-page: #0d0d0d;
+  --viz-text-primary: #ffffff;
+  --viz-text-secondary: #c3c2b7;
+  --viz-text-muted: #898781;
+  --viz-grid: #2c2c2a;
+  --viz-axis: #383835;
+  --viz-series-1: #3987e5;
+  --viz-series-2: #d95926;
+  --viz-series-3: #199e70;
+  --viz-series-4: #c98500;
+  --viz-series-5: #d55181;
+  --viz-series-6: #008300;
+  --viz-series-7: #9085e9;
+  --viz-series-8: #e66767;
+  --viz-good: #0ca30c;
+  --viz-warning: #fab219;
+  --viz-serious: #ec835a;
+  --viz-critical: #d03b3b;
+}
+
+* {
+  border-color: hsl(var(--border));
+}
+
+body {
+  background-color: hsl(var(--background));
+  color: hsl(var(--foreground));
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}

@@ -1,0 +1,41 @@
+# Used when a build's context is the repository root (frontend/Dockerfile
+# needs root context so it can COPY docker/nginx/frontend.conf).
+
+.git
+.gitignore
+
+# Frontend
+frontend/node_modules
+frontend/dist
+frontend/build
+frontend/.env
+frontend/.env.*
+!frontend/.env.example
+
+# Backend
+backend/.venv
+backend/venv
+backend/__pycache__
+backend/**/__pycache__
+backend/**/*.pyc
+backend/.pytest_cache
+backend/.mypy_cache
+backend/.env
+backend/.env.*
+!backend/.env.example
+
+# Root env / secrets
+.env
+.env.*
+!.env.example
+
+# Editors / OS
+.vscode
+.idea
+*.swp
+.DS_Store
+
+# Docs
+docs
+*.md
+!frontend/README.md

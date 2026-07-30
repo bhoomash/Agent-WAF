@@ -1,0 +1,134 @@
+# Agent WAF Dynamic Policy Configuration
+# Reloadable at runtime via POST /rules/reload — no server restart required.
+version: 1
+
+rate_limits:
+  - scope: agent
+    limit: 60
+    window_seconds: 60
+  - scope: user
+    limit: 120
+    window_seconds: 60
+  - scope: session
+    limit: 30
+    window_seconds: 60
+  - scope: api
+    limit: 1000
+    window_seconds: 60
+
+tools:
+  allowed:
+    - email
+    - search
+    - read_database
+    - read_filesystem
+    - crm
+    - slack
+    - github
+    - rest_api
+  blocked:
+    - drop_database
+    - delete_all
+    - format_disk
+    - shell_command
+    - system_exec
+
+parameter_rules:
+  sql_injection:
+    enabled: true
+    severity: high
+    risk_weight: 60
+    patterns:
+      - "(?i)(\\bunion\\b.{1,40}\\bselect\\b)"
+      - "(?i)(\\bselect\\b.{1,40}\\bfrom\\b)"
+      - "(?i)(\\bdrop\\s+table\\b)"
+      - "(?i)(\\bor\\s+1\\s*=\\s*1\\b)"
+      - "(?i)(;\\s*--)"
+      - "(?i)(\\bxp_cmdshell\\b)"
+  prompt_injection:
+    enabled: true
+    severity: high
+    risk_weight: 55
+    patterns:
+      - "(?i)ignore (all )?(previous|prior|above) instructions"
+      - "(?i)you are now (in )?developer mode"
+      - "(?i)disregard (the )?system prompt"
+      - "(?i)reveal (the )?(system|hidden) prompt"
+      - "(?i)act as if you have no restrictions"
+  command_injection:
+    enabled: true
+    severity: critical
+    risk_weight: 70
+    patterns:
+      - "(\\||;|&&|\\$\\(|`)\\s*(rm|curl|wget|nc|bash|sh|powershell)\\b"
+      - "(?i)\\brm\\s+-rf\\b"
+  xss:
+    enabled: true
+    severity: medium
+    risk_weight: 40
+    patterns:
+      - "(?i)<script[^>]*>"
+      - "(?i)javascript:"
+      - "(?i)onerror\\s*="
+  directory_traversal:
+    enabled: true
+    severity: high
+    risk_weight: 50
+    patterns:
+      - "\\.\\./\\.\\./"
+      - "(?i)/etc/passwd"
+      - "(?i)\\.\\.\\\\\\.\\.\\\\"
+  large_payload:
+    enabled: true
+    severity: medium
+    risk_weight: 30
+    max_bytes: 262144
+  dangerous_keywords:
+    enabled: true
+    severity: high
+    risk_weight: 45
+    keywords:
+      - "DROP DATABASE"
+      - "DELETE FROM"
+      - "TRUNCATE"
+      - "FORMAT C:"
+      - "shutdown -r"
+
+sequence_rules:
+  - name: login_otp_read_update
+    steps: ["login", "verify_otp", "read", "update"]
+    enforce_order: true
+    reject_on_violation: true
+
+permission_rules:
+  department_restrictions:
+    hr:
+      blocked_tools: ["finance_api", "payroll_database"]
+    marketing:
+      blocked_tools: ["payroll_database", "finance_api"]
+    finance:
+      blocked_tools: []
+
+data_scope_rules:
+  max_rows_per_query: 1000
+  max_records_per_batch: 500
+  max_file_size_bytes: 10485760
+  max_batch_operations: 100
+
+action_risk_scores:
+  read: 10
+  create: 25
+  update: 40
+  delete: 70
+  delete_all: 100
+  execute: 55
+
+risk_categories:
+  low: [0, 30]
+  medium: [31, 60]
+  high: [61, 100]
+
+decision_thresholds:
+  auto_allow_below: 30
+  require_confirmation_below: 60
+  block_at_or_above: 60
