@@ -15,7 +15,7 @@ CloudWatch) driven by GitHub Actions for production.
 
 ```bash
 cp .env.example .env
-# edit .env if you need non-default ports, a real OPENAI_API_KEY, etc.
+# edit .env if you need non-default ports, a real GROQ_API_KEY, etc.
 docker compose up -d --build
 ```
 
@@ -75,7 +75,7 @@ the scripts under `deploy/aws/`; ongoing image builds/deploys are automated by
    `agent-waf-frontend`) that hold container images, with lifecycle policies to expire untagged/old
    images.
 2. **`deploy/aws/secrets-setup.sh`** — provisions AWS Secrets Manager entries for
-   `DATABASE_URL`/`DATABASE_URL_SYNC`, `REDIS_URL`, `JWT_SECRET_KEY`, and `OPENAI_API_KEY`, and wires the
+   `DATABASE_URL`/`DATABASE_URL_SYNC`, `REDIS_URL`, `JWT_SECRET_KEY`, and `GROQ_API_KEY`, and wires the
    IAM execution role's permissions to read them at task-start time (never bake secrets into the image
    or task definition as plaintext environment variables).
 3. **CI pushes images** — `.github/workflows/deploy.yml` (triggered on push to `main` or manually via
@@ -122,7 +122,7 @@ run against code that has already passed CI.
 | `JWT_ALGORITHM` | backend | JWT signing algorithm | `HS256` |
 | `JWT_ACCESS_TOKEN_EXPIRE_MINUTES` / `JWT_REFRESH_TOKEN_EXPIRE_DAYS` | backend | Token lifetimes | `30` / `7` |
 | `CORS_ORIGINS` | backend | Allowed frontend origins | `["http://localhost:5173", "http://localhost:3000"]` |
-| `OPENAI_API_KEY` / `OPENAI_MODEL` | backend | LLM configuration surfaced by `/health`'s `llm` field | empty / `gpt-4o` |
+| `GROQ_API_KEY` / `GROQ_MODEL` | backend | LLM configuration surfaced by `/health`'s `llm` field | empty / `llama-3.3-70b-versatile` |
 | `RULES_CONFIG_PATH` | backend | Path to the hot-reloadable policy YAML | `app/rules/config/rules.yaml` |
 | `RULES_HOT_RELOAD_INTERVAL_SECONDS` | backend | Optional background poll interval for auto-reload | `10` |
 | `RISK_LOW_THRESHOLD` / `RISK_HIGH_THRESHOLD` | backend | Fallback risk-category boundaries | `30` / `60` |
@@ -136,7 +136,7 @@ run against code that has already passed CI.
 
 Populate real values for staging/production via `deploy/aws/secrets-setup.sh` (Secrets Manager) rather
 than plaintext task-definition environment variables for anything sensitive (`JWT_SECRET_KEY`,
-`DATABASE_URL`, `OPENAI_API_KEY`).
+`DATABASE_URL`, `GROQ_API_KEY`).
 
 ### Rollback procedure
 

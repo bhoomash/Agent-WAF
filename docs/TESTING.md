@@ -63,7 +63,7 @@ docker compose up -d postgres redis
 
 `.github/workflows/ci.yml`'s `backend-lint-test` job is the canonical "how to run this" reference: it
 provisions ephemeral `postgres:16-alpine` and `redis:7-alpine` service containers, sets `DATABASE_URL`,
-`DATABASE_URL_SYNC`, `REDIS_URL`, `JWT_SECRET_KEY`, and a placeholder `OPENAI_API_KEY`, installs
+`DATABASE_URL_SYNC`, `REDIS_URL`, `JWT_SECRET_KEY`, and a placeholder `GROQ_API_KEY`, installs
 `backend/requirements.txt` plus `ruff`, runs `ruff check backend/app`, then runs:
 
 ```bash

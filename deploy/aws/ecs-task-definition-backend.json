@@ -37,8 +37,8 @@
           "valueFrom": "arn:aws:secretsmanager:${AWS_REGION}:${AWS_ACCOUNT_ID}:secret:agent-waf/JWT_SECRET_KEY"
         },
         {
-          "name": "OPENAI_API_KEY",
-          "valueFrom": "arn:aws:secretsmanager:${AWS_REGION}:${AWS_ACCOUNT_ID}:secret:agent-waf/OPENAI_API_KEY"
+          "name": "GROQ_API_KEY",
+          "valueFrom": "arn:aws:secretsmanager:${AWS_REGION}:${AWS_ACCOUNT_ID}:secret:agent-waf/GROQ_API_KEY"
         },
         {
           "name": "REDIS_URL",

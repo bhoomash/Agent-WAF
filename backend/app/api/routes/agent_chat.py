@@ -11,7 +11,7 @@ from app.database.models.user import Agent
 from app.database.session import get_db
 from app.schemas.chat import AgentChatRequest, AgentChatResponse, AgentChatToolCall
 from app.schemas.execution import ExecuteRequest
-from app.services.llm.openai_agent import get_openai_agent_client
+from app.services.llm.groq_agent import get_groq_agent_client
 
 router = APIRouter()
 
@@ -38,7 +38,7 @@ async def agent_chat(
     db: AsyncSession = Depends(get_db),
     agent: Agent = Depends(get_current_agent),
 ) -> AgentChatResponse:
-    client = get_openai_agent_client()
+    client = get_groq_agent_client()
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": payload.message},

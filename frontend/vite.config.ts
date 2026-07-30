@@ -12,4 +12,15 @@ export default defineConfig({
   server: {
     port: 5173,
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          "react-vendor": ["react", "react-dom", "react-router-dom"],
+          "state-vendor": ["@reduxjs/toolkit", "react-redux", "@tanstack/react-query"],
+          charts: ["recharts"],
+        },
+      },
+    },
+  },
 });

@@ -14,8 +14,10 @@ from app.auth.security import (
     generate_api_key,
     hash_api_key,
     hash_password,
+    hash_token,
     verify_api_key,
     verify_password,
+    verify_token_hash,
 )
 from app.config.settings import get_settings
 from app.database.models.enums import UserRole
@@ -46,7 +48,7 @@ async def _issue_token_pair(user: User, request: Request, db: AsyncSession) -> T
 
     session = SessionModel(
         user_id=user.id,
-        refresh_token_hash=hash_password(refresh_token),
+        refresh_token_hash=hash_token(refresh_token),
         ip_address=request.client.host if request.client else None,
         user_agent=request.headers.get("user-agent"),
         expires_at=datetime.now(timezone.utc) + timedelta(days=settings.JWT_REFRESH_TOKEN_EXPIRE_DAYS),
@@ -133,13 +135,19 @@ async def refresh(
     sessions = result.scalars().all()
 
     matching_session = next(
-        (s for s in sessions if verify_password(payload.refresh_token, s.refresh_token_hash)),
+        (s for s in sessions if verify_token_hash(payload.refresh_token, s.refresh_token_hash)),
         None,
     )
     if matching_session is None:
         raise invalid_token_exception
 
-    if matching_session.expires_at < datetime.now(timezone.utc):
+    expires_at = matching_session.expires_at
+    if expires_at.tzinfo is None:
+        # Some backends (e.g. sqlite) don't preserve timezone info on
+        # round-trip even for a DateTime(timezone=True) column; the value
+        # is always written in UTC, so treat a naive value as UTC.
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if expires_at < datetime.now(timezone.utc):
         raise invalid_token_exception
 
     result = await db.execute(select(User).where(User.id == user_id))

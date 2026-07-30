@@ -31,8 +31,9 @@ class Settings(BaseSettings):
 
     CORS_ORIGINS: list[str] = ["http://localhost:5173", "http://localhost:3000"]
 
-    OPENAI_API_KEY: str = Field(default="")
-    OPENAI_MODEL: str = "gpt-4o"
+    GROQ_API_KEY: str = Field(default="")
+    GROQ_MODEL: str = "llama-3.3-70b-versatile"
+    GROQ_BASE_URL: str = "https://api.groq.com/openai/v1"
 
     RULES_CONFIG_PATH: str = "app/rules/config/rules.yaml"
     RULES_HOT_RELOAD_INTERVAL_SECONDS: int = 10

@@ -46,7 +46,7 @@ placeholder or environment variable that you supply.
 
 2. **`secrets-setup.sh`** — creates the Secrets Manager entries
    (`agent-waf/DATABASE_URL`, `agent-waf/JWT_SECRET_KEY`,
-   `agent-waf/OPENAI_API_KEY`, `agent-waf/REDIS_URL`) with placeholder
+   `agent-waf/GROQ_API_KEY`, `agent-waf/REDIS_URL`) with placeholder
    values. Replace the placeholders with real values immediately after
    (via console or `aws secretsmanager put-secret-value`) — never commit
    real secrets to this repo.
@@ -217,7 +217,7 @@ Notes:
 | File | Purpose |
 |---|---|
 | `ecr-setup.sh` | Create ECR repos, enable scan-on-push, apply lifecycle policy (keep last 10 images) |
-| `secrets-setup.sh` | Create Secrets Manager placeholders for DATABASE_URL, JWT_SECRET_KEY, OPENAI_API_KEY, REDIS_URL |
+| `secrets-setup.sh` | Create Secrets Manager placeholders for DATABASE_URL, JWT_SECRET_KEY, GROQ_API_KEY, REDIS_URL |
 | `ecs-task-definition-backend.json` | Fargate task def template for the backend (port 8000, 512 CPU / 1024 MB, health check, awslogs) |
 | `ecs-task-definition-frontend.json` | Fargate task def template for the frontend (port 80, 256 CPU / 512 MB, health check, awslogs) |
 | `ecs-service-setup.sh` | Create cluster, ALB, target groups, listener rules, task defs, and services (desired count 2, ECS Exec on) |

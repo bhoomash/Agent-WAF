@@ -45,6 +45,7 @@ parameter_rules:
       - "(?i)(\\bor\\s+1\\s*=\\s*1\\b)"
       - "(?i)(;\\s*--)"
       - "(?i)(\\bxp_cmdshell\\b)"
+      - "(?i)('|\")\\s*(--|#)"
   prompt_injection:
     enabled: true
     severity: high

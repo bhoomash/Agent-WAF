@@ -48,7 +48,7 @@ jobs:
       DATABASE_URL_SYNC: postgresql+psycopg2://agentwaf:agentwaf@localhost:5432/agentwaf_test
       REDIS_URL: redis://localhost:6379/0
       JWT_SECRET_KEY: ci-test-secret-key
-      OPENAI_API_KEY: sk-test-placeholder
+      GROQ_API_KEY: gsk-test-placeholder
       ENVIRONMENT: development
 
     steps:

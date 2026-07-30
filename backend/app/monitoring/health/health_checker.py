@@ -26,7 +26,7 @@ async def check_redis(redis: Redis) -> str:
 
 
 async def check_llm(settings: Any) -> str:
-    return "configured" if bool(getattr(settings, "OPENAI_API_KEY", "")) else "not_configured"
+    return "configured" if bool(getattr(settings, "GROQ_API_KEY", "")) else "not_configured"
 
 
 async def get_health(

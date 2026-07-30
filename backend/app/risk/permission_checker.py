@@ -1,3 +1,5 @@
+import uuid
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,9 +19,18 @@ async def check_agent_permission(
     if tool_permission is not None and not tool_permission.is_allowed:
         return False, f"tool '{tool}' action '{action_type}' is globally disabled"
 
+    # agent_id may arrive as a plain string (e.g. str(agent.id) from the
+    # caller); coerce to a real uuid.UUID so the comparison is well-typed
+    # against the UUID column on every backend (some drivers are lenient
+    # about comparing a UUID column to a string parameter, others are not).
+    try:
+        agent_uuid = uuid.UUID(str(agent_id))
+    except (ValueError, TypeError):
+        return False, "invalid agent id"
+
     agent_permission_result = await db.execute(
         select(AgentPermission).where(
-            AgentPermission.agent_id == agent_id,
+            AgentPermission.agent_id == agent_uuid,
             AgentPermission.tool_name == tool,
         )
     )

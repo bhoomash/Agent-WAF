@@ -1,3 +1,5 @@
+import hashlib
+import hmac
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -20,6 +22,8 @@ __all__ = [
     "generate_api_key",
     "hash_api_key",
     "verify_api_key",
+    "hash_token",
+    "verify_token_hash",
 ]
 
 
@@ -82,3 +86,22 @@ def hash_api_key(key: str) -> str:
 
 def verify_api_key(key: str, hashed: str) -> bool:
     return pwd_context.verify(key, hashed)
+
+
+def hash_token(token: str) -> str:
+    """Hash an opaque, high-entropy token (e.g. a refresh JWT) for storage.
+
+    bcrypt (used by hash_password/verify_password) silently truncates its
+    input to 72 bytes, which is unsafe for long tokens: two distinct JWTs
+    minted for the same subject frequently share an identical first-72-byte
+    prefix (header + leading payload claims), so bcrypt would hash them to
+    the same value and a verify() check would spuriously treat a rotated-out
+    refresh token as still valid. Tokens already carry their own entropy, so
+    a plain fixed-length hash (no per-value salt needed) is both correct and
+    appropriately fast for a high-volume lookup like refresh-token rotation.
+    """
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def verify_token_hash(token: str, hashed: str) -> bool:
+    return hmac.compare_digest(hash_token(token), hashed)
