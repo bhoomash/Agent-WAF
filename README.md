@@ -2,212 +2,184 @@
 
 > Every tool call an AI agent makes is a privileged action. Agent WAF makes sure none of them happen unchecked.
 
-## The problem
+---
 
-AI agents built on OpenAI-style function calling can, and eventually will, misbehave: a hallucinated
-argument drops a table instead of querying it, a prompt-injected instruction exfiltrates a secret over
-email, a compromised agent calls an API outside its department's remit, or a runaway loop hammers a
-downstream system past its rate limit. None of this requires malicious intent from the agent's author —
-it only requires that the tool-calling surface be trusted by default.
+## 🎯 The Problem
 
-Agent WAF removes that default trust. It sits between the AI agent (or the LLM orchestrating it) and the
-real tools it wants to call — databases, filesystems, REST APIs, email, CRM, Slack, GitHub, AWS — and
-subjects every single call to authentication, validation, policy, permission, rate-limit, sequence, and
-risk checks before anything real happens.
+AI agents built on OpenAI-style function calling can misbehave: a hallucinated argument drops a table instead of querying it, a prompt-injected instruction exfiltrates a secret over email, a compromised agent calls an API outside its department's remit, or a runaway loop hammers a downstream system past its rate limit. None of this requires malicious intent from the agent's author — it only requires that the tool-calling surface be trusted by default.
 
-## Architecture summary
+**Agent WAF removes that default trust.** It sits between the AI agent (or LLM orchestrator) and real external tools — databases, filesystems, REST APIs, email, CRM, Slack, GitHub, AWS — and subjects every single call to authentication, validation, policy, permission, rate-limit, sequence, and risk checks before any action executes.
 
-Every tool call is POSTed to `POST /api/v1/execute` and runs through a fixed pipeline:
+---
 
+## 📐 Application Architecture & Diagram
+
+### Request Pipeline Diagram
+
+```mermaid
+flowchart TD
+    Client["AI Agent / LLM Client"] -->|"POST /api/v1/execute"| Gateway["Agent WAF Gateway"]
+
+    subgraph WAF["Agent WAF Pipeline"]
+        direction TB
+        Auth["1. Authentication\n(JWT / API Key)"] --> Scope["2. Scope & Permission Check\n(Default-Deny + Dept Blocklists)"]
+        Scope --> RateLimit["3. Rate Limiting\n(Redis Sliding-Window)"]
+        RateLimit --> Validation["4. Multi-Vector Validation\n(SQLi, Prompt Injection, Command, XSS, Traversal)"]
+        Validation --> Sequence["5. Sequence Enforcement\n(Stateful Step Ordering)"]
+        Sequence --> Risk["6. Risk Analyzer\n(0-100 Score Calculation)"]
+        Risk --> Decision["7. Decision Engine\n(Allow <30 | Confirm 30-60 | Block >=60)"]
+        Decision --> Audit["8. Audit & Broadcast\n(PostgreSQL + Redis + WebSockets)"]
+    end
+
+    Gateway --> WAF
+    Decision -->|"ALLOW / APPROVED"| ToolRegistry["Tool Abstraction Layer"]
+    Decision -->|"BLOCK (4xx)"| Rejected["Blocked Request Response"]
+
+    ToolRegistry --> DB[("Database")]
+    ToolRegistry --> FS[("Filesystem")]
+    ToolRegistry --> REST["REST API"]
+    ToolRegistry --> Email["Email / CRM / Slack / GitHub / AWS"]
 ```
-AI Agent
-   │  POST /api/v1/execute
-   ▼
-Authentication  ──▶  Request/Parameter Validation  ──▶  Policy Engine (rules.yaml)
-   (SQLi / prompt-injection / command-injection / XSS / directory-traversal / dangerous keywords)
-   │
-   ▼
-Permission Checks  ──▶  Rate Limiting  ──▶  Sequence Enforcement  ──▶  Risk Scoring
- (per-agent / per-dept)   (Redis sliding      (login→verify_otp→        (0-100, weighted)
-                            window)             read→update)
-   │
-   ▼
-Decision Engine (allow <30 / confirm 30-60 / block >60)
-   │
-   ▼
-Audit Logging (Postgres + structured JSON) ──▶  Realtime Dashboard (Redis + WebSocket)
-   │
-   ▼
-Tool Execution (or Block) ──▶ Database / Filesystem / REST API / Email / CRM / Slack / GitHub / AWS
+
+### Entity-Relationship Diagram (Database)
+
+```mermaid
+erDiagram
+    USERS ||--o{ SESSIONS : "has"
+    AGENTS ||--o{ AGENT_PERMISSIONS : "granted"
+    AGENTS ||--o{ TOOL_EXECUTIONS : "performs"
+    AGENTS ||--o{ RULE_VIOLATIONS : "triggers"
+    AGENTS ||--o{ AUDIT_LOGS : "generates"
+    RULES ||--o{ RULE_VIOLATIONS : "matched by"
+    TOOL_EXECUTIONS ||--o{ RULE_VIOLATIONS : "flagged during"
 ```
 
-See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the full mermaid diagrams, ER model, and design
-rationale, or explore the same pipeline as an interactive 3D diagram (drag to orbit, click a stage for
-detail): **[Agent WAF — Request Pipeline in 3D](https://claude.ai/code/artifact/5a945102-ad80-4f7e-ae62-a4209eda9aeb)**.
+---
 
-## Key features
+## ⚙️ Setup Instructions
 
-- **Single choke point** — one `/api/v1/execute` endpoint every tool call must pass through; nothing
-  reaches a real tool except through the pipeline above.
-- **YAML-driven, hot-reloadable policy** — `backend/app/rules/config/rules.yaml` defines allowed/blocked
-  tools, injection patterns, sequence rules, department restrictions, and risk weights; reload via
-  `POST /api/v1/rules/reload` with no restart.
-- **Multi-vector injection detection** — SQL injection, prompt injection, command injection, XSS,
-  directory traversal, and dangerous-keyword scanning on every parameter, recursively.
-- **Default-deny permissions** — an agent can call a tool only if an explicit `AgentPermission` grant
-  exists for that tool + action; department-level tool blocklists layer on top.
-- **Redis sliding-window rate limiting** — per agent, per user, per session, and per API, enforced with
-  Redis sorted sets (not fixed buckets, so bursts at window boundaries can't double the effective rate).
-- **Stateful sequence enforcement** — multi-step flows (e.g. `login → verify_otp → read → update`) are
-  tracked per session and rejected out of order.
-- **Weighted, tiered risk scoring** — action type + matched rule severities + agent trust score/history
-  combine into a 0-100 score categorized low/medium/high.
-- **Three-tier decisions, not binary allow/block** — auto-allow below 30, human confirmation required
-  30-60, hard block at/above 60.
-- **Full audit trail** — every decision is written to Postgres (`audit_logs`, `tool_executions`,
-  `rule_violations`) and emitted as structured JSON logs.
-- **Realtime dashboard** — Redis counters + WebSocket broadcast (`/ws/dashboard`, `/ws/logs`,
-  `/ws/alerts`) drive a live React/Recharts dashboard.
-- **Pluggable tool abstraction layer** — database, filesystem, REST API, email, CRM, Slack, GitHub, AWS,
-  and a mock tool, all behind one registry.
+### 1. Quickstart with Docker Compose (Recommended)
 
-## Tech stack
-
-| Layer | Technology |
-|---|---|
-| Backend API | FastAPI, Python 3.12, SQLAlchemy 2.0 (async), Pydantic v2 |
-| Database | PostgreSQL (via `asyncpg` / `psycopg2`), Alembic migrations |
-| Cache / rate limiting / realtime counters | Redis |
-| Background jobs | Celery |
-| Auth | JWT (`python-jose`) + OAuth2 password flow, bcrypt password/API-key hashing |
-| Policy | YAML (`PyYAML`), hot-reloadable in-process `PolicyStore` |
-| Observability | `structlog` (JSON logs), Prometheus client, OpenTelemetry (optional) |
-| Realtime transport | FastAPI WebSockets |
-| Frontend | React 18, TypeScript, Vite, TailwindCSS, Recharts, Redux Toolkit, React Query |
-| Containerization | Docker, Docker Compose (local), Nginx (frontend static + reverse proxy) |
-| Cloud | AWS ECS Fargate, ALB, ECR, CloudWatch, Secrets Manager |
-| CI/CD | GitHub Actions (`ci.yml`, `deploy.yml`) |
-
-## Quickstart
+Ensure Docker Desktop is running on your machine:
 
 ```bash
+# 1. Copy environment template
 cp .env.example .env
+
+# 2. Build and start containers
 docker compose up -d --build
 ```
 
-Once the stack is up:
-
-| Service | URL |
+#### Access Points:
+| Service | Local URL |
 |---|---|
-| Frontend (via Nginx gateway, production-style) | http://localhost |
-| Frontend (Vite dev server, `npm run dev`) | http://localhost:5173 |
-| Backend interactive API docs (Swagger UI) | http://localhost:8000/docs |
-| Backend alternate API docs (ReDoc) | http://localhost:8000/redoc |
-| Backend health check | http://localhost:8000/api/v1/health |
+| **Frontend Security Dashboard** | [http://localhost](http://localhost) |
+| **Direct Vite Dev Server** | [http://localhost:5173](http://localhost:5173) |
+| **Interactive API Docs (Swagger UI)** | [http://localhost:8000/docs](http://localhost:8000/docs) |
+| **Backend Health Check** | [http://localhost:8000/api/v1/health](http://localhost:8000/api/v1/health) |
 
-See [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) for the full local and AWS deployment walkthrough, and
-[`docs/DEVELOPER_GUIDE.md`](docs/DEVELOPER_GUIDE.md) for running the backend/frontend without Docker.
+---
 
-## API overview
+### 2. Local Setup Without Docker (Native Development)
 
-Everything lives under the `/api/v1` prefix. Human users authenticate via `/auth/*` (OAuth2 password
-flow → JWT); agents authenticate via `/agent/login` (name + API key → JWT) or the `X-Agent-Id` /
-`X-Api-Key` header pair. The interactive, always-current schema is served by FastAPI itself at
-`/docs` (Swagger) and `/redoc`; the table below is the map for finding your way around it, and
-[`docs/API.md`](docs/API.md) has the full reference with request/response bodies and curl examples for
-every route.
+#### Backend (Python 3.12 + FastAPI):
+```bash
+cd backend
+python -m venv .venv
+source .venv/bin/activate    # On Windows PowerShell: .\.venv\Scripts\activate
+pip install -r requirements.txt
 
-| Area | Endpoint | Auth | Purpose |
-|---|---|---|---|
-| Identity | `POST /auth/register` | none | Register a human dashboard user |
-| Identity | `POST /auth/login` | none | Exchange username/password for a JWT pair |
-| Identity | `POST /auth/refresh` | refresh token | Rotate a refresh token |
-| Identity | `POST /agent/register` | admin / security_officer | Register an agent, issue its API key (shown once) |
-| Identity | `POST /agent/login` | none (API key) | Exchange agent name + API key for a JWT |
-| Identity | `GET /agents` | any authenticated | List registered agents |
-| **Gateway** | **`POST /execute`** | agent JWT / API key | **The choke point** — runs every tool call through the full pipeline (validate → policy → permission → rate-limit → sequence → risk → decide → audit) and executes on allow |
-| Gateway | `POST /execute/confirm` | admin / security_officer | Approve or deny a request left `awaiting_confirmation` |
-| Policy | `GET /rules` / `POST /rules/reload` | any / admin+ | List DB-backed rules; hot-reload `rules.yaml` with no restart |
-| Policy | `GET /policies` / `POST /policies` | any / admin+ | List / create versioned policy documents |
-| Permissions | `GET|POST /agents/{id}/permissions` | any / admin+ | Read or grant an agent's tool + action access (default-deny) |
-| Observability | `GET /dashboard` | any authenticated | Aggregate counters, top agents/tools, recent violations |
-| Observability | `GET /audit`, `/violations`, `/logs`, `/sessions` | any authenticated | Paginated audit trail, rule violations, execution log, active sessions |
-| Observability | `GET /health`, `/liveness`, `/readiness`, `/metrics` | none | Container health checks + Prometheus scrape target |
-| Realtime | `ws://.../ws/dashboard`, `/ws/logs`, `/ws/alerts` | — | Live-pushed dashboard summary, execution events, and alerts |
+cp ../.env.example ../.env
+alembic upgrade head
 
-Every `/execute` call resolves to one of three outcomes, driven entirely by the 0-100 risk score and any
-hard-block condition (disallowed tool, sequence violation, missing permission, rate limit):
-
-| Decision | Score | What happens |
-|---|---|---|
-| `allow` | < 30 | Tool runs immediately; result is returned in the same response |
-| `confirm` | 30–60 | Execution pauses (`status: awaiting_confirmation`) until a `security_officer` calls `/execute/confirm` |
-| `block` | ≥ 60, or any hard-block condition | Request is rejected; no tool is ever invoked |
-
-## Directory structure
-
-```
-Agent WAF/
-├── README.md
-├── docs/
-│   ├── ARCHITECTURE.md       # pipeline + ER diagrams, component table, design decisions
-│   ├── API.md                 # full endpoint reference
-│   ├── DEPLOYMENT.md          # Docker Compose + AWS ECS deployment
-│   ├── DEVELOPER_GUIDE.md     # local dev setup, coding standards, extending the WAF
-│   ├── USER_GUIDE.md          # for security officers / admins operating the dashboard
-│   └── TESTING.md             # test suite structure and how to run it
-├── backend/
-│   ├── app/
-│   │   ├── api/routes/        # auth, rules, dashboard, execute, policies, websocket_routes...
-│   │   ├── auth/               # JWT/OAuth2/RBAC (5 roles)
-│   │   ├── config/             # pydantic Settings
-│   │   ├── database/
-│   │   │   ├── models/         # 15 SQLAlchemy models (users, agents, sessions, policies, rules, ...)
-│   │   │   └── repositories/
-│   │   ├── logger/audit/       # AuditLogger, realtime DashboardUpdater
-│   │   ├── monitoring/         # health checks, Prometheus metrics
-│   │   ├── policy/             # decision engine (allow/confirm/block)
-│   │   ├── risk/               # risk scoring engine, permission checker
-│   │   ├── rules/
-│   │   │   ├── config/rules.yaml   # policy source of truth (hot-reloadable)
-│   │   │   ├── engine/             # rule engine, rate limiter, sequence engine, tool rules
-│   │   │   └── validators/         # injection + scope validators
-│   │   ├── schemas/             # Pydantic request/response models
-│   │   ├── services/tools/      # tool abstraction layer + registry
-│   │   ├── websocket/            # connection manager, dashboard broadcaster
-│   │   └── tests/                # unit / integration / security
-│   ├── alembic/                  # DB migrations
-│   ├── Dockerfile
-│   └── requirements.txt
-├── frontend/                     # Vite/React dashboard (login, dashboard, agents, rules, audit, ...)
-│   ├── Dockerfile
-│   └── package.json
-├── docker/nginx/                 # nginx reverse-proxy config for the frontend container
-├── deploy/aws/                   # ECR/ECS/ALB/CloudWatch/Secrets Manager setup scripts
-└── .github/workflows/            # ci.yml, deploy.yml
+uvicorn app.main:app --reload --port 8000
 ```
 
-## Documentation
+#### Frontend (React 18 + Vite):
+```bash
+cd frontend
+npm install
+npm run dev
+```
 
-- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — request pipeline, ER diagram, component
-  responsibilities, design decisions.
-- [`docs/API.md`](docs/API.md) — every REST/WebSocket endpoint, request/response schemas, curl examples.
-- [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) — Docker Compose and AWS ECS deployment, env vars, rollback.
-- [`docs/DEVELOPER_GUIDE.md`](docs/DEVELOPER_GUIDE.md) — local dev without Docker, coding standards, how
-  to add a rule or a tool, running tests.
-- [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) — for security officers/admins: agents, permissions,
-  dashboard, audit logs, confirmations, alerts.
-- [`docs/TESTING.md`](docs/TESTING.md) — pytest suite layout, how to run it, security-test coverage.
+---
 
-## License
+### 3. Deploying to AWS ECS Fargate
 
-Licensed under the MIT License. See `LICENSE` for details (add a `LICENSE` file at the repo root with the
-standard MIT text if one is not already present).
+Agent WAF ships with automated infrastructure scripts in [`deploy/aws/`](deploy/aws/):
 
-## Contributing
+#### Using PowerShell on Windows:
+```powershell
+.\deploy\aws\deploy-ecs.ps1 `
+  -AwsAccountId "YOUR_AWS_ACCOUNT_ID" `
+  -VpcId "vpc-xxxxxx" `
+  -SubnetIds "subnet-aaaa,subnet-bbbb" `
+  -SecurityGroupId "sg-xxxxxx" `
+  -AwsRegion "us-east-1"
+```
 
-Contributions are welcome. Please open an issue describing the change before submitting a large pull
-request, follow the coding standards in [`docs/DEVELOPER_GUIDE.md`](docs/DEVELOPER_GUIDE.md) (Clean
-Architecture layering, SOLID, dependency injection via FastAPI `Depends`), add or update tests for any
-behavioral change, and make sure `pytest` and `ruff check backend/app` pass locally before opening a PR.
-"# Agent-waf-1" 
+#### Using Linux / Git Bash:
+```bash
+AWS_REGION=us-east-1 ./deploy/aws/ecr-setup.sh
+AWS_REGION=us-east-1 ./deploy/aws/secrets-setup.sh
+AWS_ACCOUNT_ID=123456789012 VPC_ID=vpc-xxx SUBNET_IDS=subnet-a,subnet-b SECURITY_GROUP_ID=sg-xxx ACM_CERT_ARN=arn:aws:acm:... ./deploy/aws/ecs-service-setup.sh
+```
+
+---
+
+### 4. Pulling Pre-Built Docker Hub Images
+
+Pre-built multi-stage Docker images are available on Docker Hub:
+
+```bash
+docker pull bhoomash/agent-waf-backend:latest
+docker pull bhoomash/agent-waf-frontend:latest
+```
+
+---
+
+## 💡 Assumptions Made
+
+The following key technical, operational, and threat-model assumptions were made during the design and implementation of Agent WAF:
+
+1. **Mandatory Single Choke Point**: It is assumed that all AI agent tool calls are routed through `POST /api/v1/execute`. Direct tool access bypassing the gateway must be blocked at the network firewall level.
+2. **Default-Deny Authorization Model**: Agents have **zero tool access by default**. An agent must be explicitly granted permission (`AgentPermission`) for specific tools and action types (`read`, `create`, `update`, `delete`, `execute`).
+3. **Stateless Gateway with External State**: The backend API instances remain stateless, relying on **Redis** for sliding-window rate limiting, session tracking, and WebSocket broadcasting, and **PostgreSQL** for durable audit logs.
+4. **Hot-Reloadable Dynamic Policy**: Policies defined in `rules.yaml` can be updated dynamically at runtime via `POST /api/v1/rules/reload` without restarting the server or breaking active WebSocket connections.
+5. **Three-Tier Risk Decision Matrix**:
+   - Risk Score `< 30`: Auto-allowed.
+   - Risk Score `30 – 59`: Paused (`awaiting_confirmation`) until human security officer approval.
+   - Risk Score `≥ 60` or Hard-Block (tool missing, sequence break, missing permission, rate limit breach): Rejected with immediate 4xx response.
+6. **Isolated Sandbox Execution**: Concrete tools (Database, Filesystem, REST API, Email, CRM, Slack, GitHub, AWS) run inside sandboxed wrappers enforcing parameter sanitization and query bounds (`max_rows_per_query`, `max_payload_bytes`).
+
+---
+
+## 🤖 AI Planning & Architecture Document
+
+The Agent WAF design and execution roadmap followed a structured AI Planning process:
+
+### 1. Threat Matrix & Multi-Vector Inspection
+- **SQL Injection**: Evaluates regex patterns for `UNION SELECT`, `DROP TABLE`, `OR 1=1`, stacked queries `;--`, and `xp_cmdshell`.
+- **Prompt Injection**: Scans for system prompt overrides (`"ignore all previous instructions"`, `"developer mode"`, prompt exfiltration).
+- **Command Injection**: Detects shell operators combined with destructive commands (`rm -rf`, `curl`, `wget`, `powershell`, `bash`).
+- **XSS & Path Traversal**: Scans strings for `<script>` tags, inline handlers, `/etc/passwd`, and relative path navigation (`../../`).
+
+### 2. Risk Calculation Algorithm
+$$\text{Risk Score} = \text{Action Type Weight} + \sum \text{Matched Rule Severities} - \text{Agent Trust Factor}$$
+
+- **Action Type Weights**: `read` (10), `create` (25), `update` (40), `delete` (70), `delete_all` (100).
+- **Rule Severities**: `low` (+15), `medium` (+30), `high` (+50), `critical` (+70).
+
+### 3. Detailed Technical References
+For further in-depth architecture details, consult the included documentation suite:
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — Comprehensive architectural deep dive & sequence flow.
+- [`docs/API.md`](docs/API.md) — REST & WebSocket endpoint schemas and curl examples.
+- [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) — Detailed Docker Compose & AWS ECS deployment walkthrough.
+- [`docs/DEVELOPER_GUIDE.md`](docs/DEVELOPER_GUIDE.md) — Extension points, code style, and test instructions.
+- [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) — Dashboard guide for security officers and administrators.
+
+---
+
+## 📜 License
+
+Licensed under the [MIT License](LICENSE).
