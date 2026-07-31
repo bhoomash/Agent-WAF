@@ -42,7 +42,8 @@ Tool Execution (or Block) ──▶ Database / Filesystem / REST API / Email / C
 ```
 
 See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the full mermaid diagrams, ER model, and design
-rationale.
+rationale, or explore the same pipeline as an interactive 3D diagram (drag to orbit, click a stage for
+detail): **[Agent WAF — Request Pipeline in 3D](https://claude.ai/code/artifact/5a945102-ad80-4f7e-ae62-a4209eda9aeb)**.
 
 ## Key features
 
@@ -106,6 +107,42 @@ Once the stack is up:
 
 See [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) for the full local and AWS deployment walkthrough, and
 [`docs/DEVELOPER_GUIDE.md`](docs/DEVELOPER_GUIDE.md) for running the backend/frontend without Docker.
+
+## API overview
+
+Everything lives under the `/api/v1` prefix. Human users authenticate via `/auth/*` (OAuth2 password
+flow → JWT); agents authenticate via `/agent/login` (name + API key → JWT) or the `X-Agent-Id` /
+`X-Api-Key` header pair. The interactive, always-current schema is served by FastAPI itself at
+`/docs` (Swagger) and `/redoc`; the table below is the map for finding your way around it, and
+[`docs/API.md`](docs/API.md) has the full reference with request/response bodies and curl examples for
+every route.
+
+| Area | Endpoint | Auth | Purpose |
+|---|---|---|---|
+| Identity | `POST /auth/register` | none | Register a human dashboard user |
+| Identity | `POST /auth/login` | none | Exchange username/password for a JWT pair |
+| Identity | `POST /auth/refresh` | refresh token | Rotate a refresh token |
+| Identity | `POST /agent/register` | admin / security_officer | Register an agent, issue its API key (shown once) |
+| Identity | `POST /agent/login` | none (API key) | Exchange agent name + API key for a JWT |
+| Identity | `GET /agents` | any authenticated | List registered agents |
+| **Gateway** | **`POST /execute`** | agent JWT / API key | **The choke point** — runs every tool call through the full pipeline (validate → policy → permission → rate-limit → sequence → risk → decide → audit) and executes on allow |
+| Gateway | `POST /execute/confirm` | admin / security_officer | Approve or deny a request left `awaiting_confirmation` |
+| Policy | `GET /rules` / `POST /rules/reload` | any / admin+ | List DB-backed rules; hot-reload `rules.yaml` with no restart |
+| Policy | `GET /policies` / `POST /policies` | any / admin+ | List / create versioned policy documents |
+| Permissions | `GET|POST /agents/{id}/permissions` | any / admin+ | Read or grant an agent's tool + action access (default-deny) |
+| Observability | `GET /dashboard` | any authenticated | Aggregate counters, top agents/tools, recent violations |
+| Observability | `GET /audit`, `/violations`, `/logs`, `/sessions` | any authenticated | Paginated audit trail, rule violations, execution log, active sessions |
+| Observability | `GET /health`, `/liveness`, `/readiness`, `/metrics` | none | Container health checks + Prometheus scrape target |
+| Realtime | `ws://.../ws/dashboard`, `/ws/logs`, `/ws/alerts` | — | Live-pushed dashboard summary, execution events, and alerts |
+
+Every `/execute` call resolves to one of three outcomes, driven entirely by the 0-100 risk score and any
+hard-block condition (disallowed tool, sequence violation, missing permission, rate limit):
+
+| Decision | Score | What happens |
+|---|---|---|
+| `allow` | < 30 | Tool runs immediately; result is returned in the same response |
+| `confirm` | 30–60 | Execution pauses (`status: awaiting_confirmation`) until a `security_officer` calls `/execute/confirm` |
+| `block` | ≥ 60, or any hard-block condition | Request is rejected; no tool is ever invoked |
 
 ## Directory structure
 
